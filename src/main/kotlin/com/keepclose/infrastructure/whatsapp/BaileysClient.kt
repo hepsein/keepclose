@@ -65,6 +65,94 @@ class BaileysClient(
         }
     }
 
+    suspend fun sendImage(to: String, filePath: String, mimetype: String?, caption: String?): Result<String> {
+        return try {
+            logger.debug("Sending image to Baileys sidecar: to=$to, filePath=$filePath")
+
+            val response: HttpResponse = httpClient.post("$baseUrl/send/image") {
+                contentType(ContentType.Application.Json)
+                setBody(SendMediaRequest(
+                    to = formatPhoneNumber(to),
+                    filePath = filePath,
+                    mimetype = mimetype,
+                    caption = caption
+                ))
+            }
+
+            if (response.status.isSuccess()) {
+                val result = response.body<BaileysResponse>()
+                logger.info("Image message sent successfully: messageId=${result.messageId}")
+                Result.success(result.messageId ?: "unknown")
+            } else {
+                val error = "Baileys error: ${response.status} - ${response.bodyAsText()}"
+                logger.error(error)
+                Result.failure(Exception(error))
+            }
+        } catch (e: Exception) {
+            logger.error("Failed to send image message", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendDocument(to: String, filePath: String, mimetype: String?, filename: String?, caption: String?): Result<String> {
+        return try {
+            logger.debug("Sending document to Baileys sidecar: to=$to, filePath=$filePath")
+
+            val response: HttpResponse = httpClient.post("$baseUrl/send/document") {
+                contentType(ContentType.Application.Json)
+                setBody(SendDocumentRequest(
+                    to = formatPhoneNumber(to),
+                    filePath = filePath,
+                    mimetype = mimetype,
+                    filename = filename,
+                    caption = caption
+                ))
+            }
+
+            if (response.status.isSuccess()) {
+                val result = response.body<BaileysResponse>()
+                logger.info("Document message sent successfully: messageId=${result.messageId}")
+                Result.success(result.messageId ?: "unknown")
+            } else {
+                val error = "Baileys error: ${response.status} - ${response.bodyAsText()}"
+                logger.error(error)
+                Result.failure(Exception(error))
+            }
+        } catch (e: Exception) {
+            logger.error("Failed to send document message", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendVideo(to: String, filePath: String, mimetype: String?, caption: String?): Result<String> {
+        return try {
+            logger.debug("Sending video to Baileys sidecar: to=$to, filePath=$filePath")
+
+            val response: HttpResponse = httpClient.post("$baseUrl/send/video") {
+                contentType(ContentType.Application.Json)
+                setBody(SendMediaRequest(
+                    to = formatPhoneNumber(to),
+                    filePath = filePath,
+                    mimetype = mimetype,
+                    caption = caption
+                ))
+            }
+
+            if (response.status.isSuccess()) {
+                val result = response.body<BaileysResponse>()
+                logger.info("Video message sent successfully: messageId=${result.messageId}")
+                Result.success(result.messageId ?: "unknown")
+            } else {
+                val error = "Baileys error: ${response.status} - ${response.bodyAsText()}"
+                logger.error(error)
+                Result.failure(Exception(error))
+            }
+        } catch (e: Exception) {
+            logger.error("Failed to send video message", e)
+            Result.failure(e)
+        }
+    }
+
     suspend fun getStatus(): Result<String> {
         return try {
             val response: HttpResponse = httpClient.get("$baseUrl/status")
@@ -77,6 +165,29 @@ class BaileysClient(
             }
         } catch (e: Exception) {
             logger.error("Failed to get Baileys status", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getDetailedStatus(): Result<DetailedStatusResponse> {
+        return try {
+            val response: HttpResponse = httpClient.get("$baseUrl/status/detailed")
+
+            if (response.status.isSuccess()) {
+                val result = response.body<DetailedStatusResponse>()
+                Result.success(result)
+            } else {
+                // Fallback to basic status
+                val basicResponse: HttpResponse = httpClient.get("$baseUrl/status")
+                if (basicResponse.status.isSuccess()) {
+                    val basic = basicResponse.body<StatusResponse>()
+                    Result.success(DetailedStatusResponse(status = basic.status))
+                } else {
+                    Result.failure(Exception("Failed to get status: ${response.status}"))
+                }
+            }
+        } catch (e: Exception) {
+            logger.error("Failed to get detailed Baileys status", e)
             Result.failure(e)
         }
     }
@@ -97,14 +208,30 @@ class BaileysClient(
         }
     }
 
-    private fun formatPhoneNumber(number: String): String {
+    suspend fun logout(): Result<Unit> {
+        return try {
+            logger.info("Requesting WhatsApp logout...")
+            val response: HttpResponse = httpClient.post("$baseUrl/logout")
+
+            if (response.status.isSuccess()) {
+                logger.info("WhatsApp logout successful")
+                Result.success(Unit)
+            } else {
+                val error = "Baileys logout error: ${response.status}"
+                logger.error(error)
+                Result.failure(Exception(error))
+            }
+        } catch (e: Exception) {
+            logger.error("Failed to logout from WhatsApp", e)
+            Result.failure(e)
+        }
+    }
+
+    fun formatPhoneNumber(number: String): String {
         // Remove all non-digit characters
         val digits = number.replace(Regex("[^0-9]"), "")
 
-        // Remove leading 0 after European country codes (e.g., 330767... -> 33767...)
-        // This handles cases like +33 0 7 67 00 94 69 where the 0 after country code should be removed
-        // Covers country codes 30-39 (France 33, Belgium 32, Spain 34, Italy 39, etc.)
-        // and 40-49 (UK 44, Germany 49, Switzerland 41, etc.)
+        // Remove leading 0 after European country codes
         return digits.replace(Regex("^(3[0-9]|4[0-9])0(\\d+)$")) { match ->
             "${match.groupValues[1]}${match.groupValues[2]}"
         }
@@ -124,6 +251,23 @@ private data class SendAudioRequest(
 )
 
 @Serializable
+private data class SendMediaRequest(
+    val to: String,
+    val filePath: String,
+    val mimetype: String? = null,
+    val caption: String? = null
+)
+
+@Serializable
+private data class SendDocumentRequest(
+    val to: String,
+    val filePath: String,
+    val mimetype: String? = null,
+    val filename: String? = null,
+    val caption: String? = null
+)
+
+@Serializable
 private data class BaileysResponse(
     val success: Boolean,
     val messageId: String? = null,
@@ -133,6 +277,14 @@ private data class BaileysResponse(
 @Serializable
 private data class StatusResponse(
     val status: String
+)
+
+@Serializable
+data class DetailedStatusResponse(
+    val status: String,
+    val phoneNumber: String? = null,
+    val profileName: String? = null,
+    val profilePicture: String? = null
 )
 
 @Serializable

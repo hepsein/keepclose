@@ -2,11 +2,16 @@ import { Express, Request, Response } from 'express';
 import {
   sendTextMessage,
   sendAudioMessage,
+  sendImageMessage,
+  sendDocumentMessage,
+  sendVideoMessage,
   getConnectionStatus,
+  getDetailedConnectionStatus,
   getCurrentQR,
   getWhatsAppSocket,
   getVoiceStats,
   listDownloadedVoices,
+  logoutWhatsApp,
 } from './whatsapp.js';
 import {
   downloadVoicesFromChat,
@@ -25,15 +30,21 @@ export function setupRoutes(app: Express) {
     res.json({ status: 'ok' });
   });
 
-  // Get connection status
+  // Get connection status (basic)
   app.get('/status', (req: Request, res: Response) => {
     const status = getConnectionStatus();
     res.json({ status });
   });
 
+  // Get detailed connection status (with phone number, profile name, etc.)
+  app.get('/status/detailed', (req: Request, res: Response) => {
+    const status = getDetailedConnectionStatus();
+    res.json(status);
+  });
+
   // Get QR code (protected)
   app.get('/qr', (req: Request, res: Response) => {
-    // Check API key
+    // Check API key (for direct access, not needed when called from Kotlin backend)
     const apiKey = process.env.API_KEY;
     if (apiKey) {
       const providedKey = req.headers['x-api-key'];
@@ -136,6 +147,107 @@ export function setupRoutes(app: Express) {
       res.status(500).json({
         success: false,
         error: error.message || 'Failed to send audio message',
+      });
+    }
+  });
+
+  // Send image message
+  app.post('/send/image', async (req: Request, res: Response) => {
+    try {
+      const { to, filePath, mimetype, caption } = req.body;
+
+      if (!to || !filePath) {
+        return res.status(400).json({
+          success: false,
+          error: 'Missing required fields: to, filePath',
+        });
+      }
+
+      logger.info(`Received image send request: to=${to}, filePath=${filePath}`);
+
+      const messageId = await sendImageMessage(to, filePath, mimetype, caption);
+
+      res.json({
+        success: true,
+        messageId,
+      });
+    } catch (error: any) {
+      logger.error('Error sending image message:', error);
+      res.status(500).json({
+        success: false,
+        error: error.message || 'Failed to send image message',
+      });
+    }
+  });
+
+  // Send document message
+  app.post('/send/document', async (req: Request, res: Response) => {
+    try {
+      const { to, filePath, mimetype, filename, caption } = req.body;
+
+      if (!to || !filePath) {
+        return res.status(400).json({
+          success: false,
+          error: 'Missing required fields: to, filePath',
+        });
+      }
+
+      logger.info(`Received document send request: to=${to}, filePath=${filePath}`);
+
+      const messageId = await sendDocumentMessage(to, filePath, mimetype, filename, caption);
+
+      res.json({
+        success: true,
+        messageId,
+      });
+    } catch (error: any) {
+      logger.error('Error sending document message:', error);
+      res.status(500).json({
+        success: false,
+        error: error.message || 'Failed to send document message',
+      });
+    }
+  });
+
+  // Send video message
+  app.post('/send/video', async (req: Request, res: Response) => {
+    try {
+      const { to, filePath, mimetype, caption } = req.body;
+
+      if (!to || !filePath) {
+        return res.status(400).json({
+          success: false,
+          error: 'Missing required fields: to, filePath',
+        });
+      }
+
+      logger.info(`Received video send request: to=${to}, filePath=${filePath}`);
+
+      const messageId = await sendVideoMessage(to, filePath, mimetype, caption);
+
+      res.json({
+        success: true,
+        messageId,
+      });
+    } catch (error: any) {
+      logger.error('Error sending video message:', error);
+      res.status(500).json({
+        success: false,
+        error: error.message || 'Failed to send video message',
+      });
+    }
+  });
+
+  // WhatsApp logout
+  app.post('/logout', async (req: Request, res: Response) => {
+    try {
+      await logoutWhatsApp();
+      res.json({ success: true, message: 'Logged out from WhatsApp' });
+    } catch (error: any) {
+      logger.error('Error logging out:', error);
+      res.status(500).json({
+        success: false,
+        error: error.message || 'Failed to logout',
       });
     }
   });

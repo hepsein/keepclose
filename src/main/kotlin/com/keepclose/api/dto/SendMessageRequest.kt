@@ -1,13 +1,28 @@
 package com.keepclose.api.dto
 
+import com.keepclose.domain.model.AudioSource
+import com.keepclose.domain.model.MessageType
 import kotlinx.serialization.Serializable
 
 @Serializable
 data class SendMessageRequest(
     val to: String,
     val type: MessageType,
-    val text: String? = null,
-    val audio: AudioPayload? = null
+    // Text message
+    val text: TextPayload? = null,
+    // Audio message (legacy field for backward compat)
+    val audio: AudioPayload? = null,
+    // Image message
+    val image: ImagePayload? = null,
+    // Document message
+    val document: DocumentPayload? = null,
+    // Video message
+    val video: VideoPayload? = null
+)
+
+@Serializable
+data class TextPayload(
+    val body: String
 )
 
 @Serializable
@@ -30,11 +45,20 @@ data class TtsPayload(
 )
 
 @Serializable
-enum class MessageType {
-    TEXT, AUDIO
-}
+data class ImagePayload(
+    val url: String,
+    val caption: String? = null
+)
 
 @Serializable
-enum class AudioSource {
-    PRE_RECORDED, TTS
-}
+data class DocumentPayload(
+    val url: String,
+    val filename: String? = null,
+    val caption: String? = null
+)
+
+@Serializable
+data class VideoPayload(
+    val url: String,
+    val caption: String? = null
+)

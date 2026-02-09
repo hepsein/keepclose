@@ -177,6 +177,81 @@ class ElevenLabsClient(
     }
 }
 
+    data class UserSubscriptionInfo(
+        val remainingCharacters: Int,
+        val characterLimit: Int
+    )
+
+    /**
+     * Get user subscription info (remaining characters, limit)
+     */
+    suspend fun getUserInfo(): UserSubscriptionInfo? {
+        if (apiKey.isBlank()) return null
+
+        return try {
+            val response: HttpResponse = httpClient.get("$baseUrl/user/subscription") {
+                header("xi-api-key", apiKey)
+            }
+
+            if (response.status.isSuccess()) {
+                val body = response.bodyAsText()
+                // Parse relevant fields from JSON response
+                val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                val parsed = json.decodeFromString<SubscriptionResponse>(body)
+                UserSubscriptionInfo(
+                    remainingCharacters = parsed.character_limit - parsed.character_count,
+                    characterLimit = parsed.character_limit
+                )
+            } else {
+                logger.warn("Failed to get ElevenLabs user info: ${response.status}")
+                null
+            }
+        } catch (e: Exception) {
+            logger.error("Failed to get ElevenLabs user info", e)
+            null
+        }
+    }
+
+    /**
+     * Get voice info by ID
+     * @return Pair of (voiceId, voiceName)
+     */
+    suspend fun getVoiceInfo(voiceId: String): Pair<String, String>? {
+        if (apiKey.isBlank() || voiceId.isBlank()) return null
+
+        return try {
+            val response: HttpResponse = httpClient.get("$baseUrl/voices/$voiceId") {
+                header("xi-api-key", apiKey)
+            }
+
+            if (response.status.isSuccess()) {
+                val body = response.bodyAsText()
+                val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                val parsed = json.decodeFromString<VoiceResponse>(body)
+                Pair(parsed.voice_id, parsed.name)
+            } else {
+                logger.warn("Failed to get ElevenLabs voice info: ${response.status}")
+                null
+            }
+        } catch (e: Exception) {
+            logger.error("Failed to get ElevenLabs voice info", e)
+            null
+        }
+    }
+}
+
+@Serializable
+private data class SubscriptionResponse(
+    val character_count: Int = 0,
+    val character_limit: Int = 0
+)
+
+@Serializable
+private data class VoiceResponse(
+    val voice_id: String = "",
+    val name: String = ""
+)
+
 @Serializable
 private data class TtsRequest(
     val text: String,

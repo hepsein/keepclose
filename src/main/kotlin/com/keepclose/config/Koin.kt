@@ -1,8 +1,12 @@
 package com.keepclose.config
 
+import com.keepclose.domain.ApiKeyService
+import com.keepclose.domain.AuthService
 import com.keepclose.domain.MessageService
+import com.keepclose.domain.StatsService
 import com.keepclose.infrastructure.contacts.ICloudContactsClient
 import com.keepclose.infrastructure.storage.AudioStorage
+import com.keepclose.infrastructure.storage.MediaStorage
 import com.keepclose.infrastructure.tts.ElevenLabsClient
 import com.keepclose.infrastructure.whatsapp.BaileysClient
 import io.ktor.client.*
@@ -48,8 +52,12 @@ val appModule = module {
     single { BaileysClient(get(), get()) }
     single { ElevenLabsClient(get(), get()) }
     single { AudioStorage(get()) }
+    single { MediaStorage(get()) }
     single { ICloudContactsClient(get(), get()) }
 
     // Domain Services
-    single { MessageService(get(), get(), get()) }
+    single { MessageService(get(), get(), get(), get()) }
+    single { AuthService(get()) }
+    single { ApiKeyService() }
+    single { StatsService() }
 }

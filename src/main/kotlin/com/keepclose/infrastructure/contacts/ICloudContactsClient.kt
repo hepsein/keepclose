@@ -104,6 +104,48 @@ class ICloudContactsClient(
         }
     }
 
+    /**
+     * Get the count of contacts in the iCloud address book
+     */
+    suspend fun getContactCount(): Int {
+        if (!config.isICloudConfigured()) return 0
+
+        return try {
+            if (addressBookUrl == null) {
+                discoverAddressBook().getOrThrow()
+            }
+
+            val cleanUrl = addressBookUrl!!.trimEnd('/').replace(":443", "")
+            val response: HttpResponse = httpClient.request(cleanUrl) {
+                method = HttpMethod("REPORT")
+                header(HttpHeaders.Authorization, buildBasicAuth())
+                header("Depth", "1")
+                contentType(ContentType.Application.Xml)
+                setBody("""
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <card:addressbook-query xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav">
+                        <d:prop>
+                            <d:getetag/>
+                        </d:prop>
+                    </card:addressbook-query>
+                """.trimIndent())
+            }
+
+            if (!response.status.isSuccess()) {
+                logger.warn("Failed to count contacts: ${response.status}")
+                return 0
+            }
+
+            val body = response.bodyAsText()
+            // Count the number of <response> elements containing .vcf
+            val vcfPattern = Regex("\\.vcf", RegexOption.IGNORE_CASE)
+            vcfPattern.findAll(body).count()
+        } catch (e: Exception) {
+            logger.error("Failed to get contact count", e)
+            0
+        }
+    }
+
     // Keep old method for backward compatibility
     suspend fun createContact(userId: String, phoneNumber: String, displayName: String? = null): Result<String> {
         val result = createOrUpdateContact(ContactData(userId, phoneNumber, displayName))

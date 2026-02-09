@@ -17,10 +17,22 @@ import path from 'path';
 const logger = pino({ level: 'info' });
 const AUTH_PATH = process.env.BAILEYS_AUTH_PATH || './auth_info';
 const VOICES_PATH = process.env.VOICES_PATH || './downloaded_voices';
+const KOTLIN_BACKEND_URL = process.env.KOTLIN_BACKEND_URL || 'http://localhost:8080';
 
 let sock: WASocket | null = null;
 let currentQR: string | null = null;
 let connectionStatus: 'connected' | 'connecting' | 'disconnected' | 'qr_pending' = 'disconnected';
+
+// Connected user info
+let connectedUser: {
+  phoneNumber: string | null;
+  profileName: string | null;
+  profilePicture: string | null;
+} = {
+  phoneNumber: null,
+  profileName: null,
+  profilePicture: null,
+};
 
 // Stats for downloaded voices
 let voiceStats = {
@@ -83,6 +95,24 @@ async function autoDownloadVoice(message: proto.IWebMessageInfo) {
   }
 }
 
+// Forward delivery receipt to Kotlin backend
+async function forwardDeliveryReceipt(messageId: string, status: number, remoteJid: string) {
+  try {
+    await fetch(`${KOTLIN_BACKEND_URL}/internal/delivery-receipt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messageId,
+        status,
+        remoteJid,
+      }),
+    });
+  } catch (error: any) {
+    // Silently ignore - backend might not be ready yet
+    logger.debug(`Failed to forward delivery receipt: ${error.message}`);
+  }
+}
+
 export async function initializeWhatsApp() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_PATH);
 
@@ -112,6 +142,7 @@ export async function initializeWhatsApp() {
 
       logger.info('Connection closed. Reconnecting:', shouldReconnect);
       connectionStatus = 'disconnected';
+      connectedUser = { phoneNumber: null, profileName: null, profilePicture: null };
 
       if (shouldReconnect) {
         connectionStatus = 'connecting';
@@ -122,6 +153,26 @@ export async function initializeWhatsApp() {
       logger.info('WhatsApp connection opened successfully');
       connectionStatus = 'connected';
       currentQR = null;
+
+      // Capture connected user info
+      if (sock?.user) {
+        connectedUser.phoneNumber = sock.user.id?.split(':')[0] || null;
+        connectedUser.profileName = sock.user.name || null;
+
+        // Try to get profile picture
+        try {
+          const jid = sock.user.id;
+          if (jid) {
+            const ppUrl = await sock.profilePictureUrl(jid, 'image');
+            connectedUser.profilePicture = ppUrl || null;
+          }
+        } catch (e) {
+          // Profile picture might not be available
+          connectedUser.profilePicture = null;
+        }
+
+        logger.info(`Connected as: ${connectedUser.phoneNumber} (${connectedUser.profileName})`);
+      }
     } else if (connection === 'connecting') {
       connectionStatus = 'connecting';
       logger.info('Connecting to WhatsApp...');
@@ -140,6 +191,18 @@ export async function initializeWhatsApp() {
           logger.info(`📥 Voice message detected (${msg.key.fromMe ? 'sent' : 'received'}) from ${msg.key.remoteJid}, downloading...`);
           await autoDownloadVoice(msg);
         }
+      }
+    }
+  });
+
+  // Listen for message status updates (delivery receipts)
+  sock.ev.on('messages.update', async (updates) => {
+    for (const update of updates) {
+      const { key, update: msgUpdate } = update;
+      if (key.id && msgUpdate?.status !== undefined) {
+        const statusNum = typeof msgUpdate.status === 'number' ? msgUpdate.status : 0;
+        logger.info(`📬 Delivery receipt: msgId=${key.id}, status=${statusNum}, jid=${key.remoteJid}`);
+        await forwardDeliveryReceipt(key.id, statusNum, key.remoteJid || '');
       }
     }
   });
@@ -189,8 +252,101 @@ export async function sendAudioMessage(to: string, audioPath: string): Promise<s
   return result?.key?.id || 'unknown';
 }
 
+export async function sendImageMessage(
+  to: string,
+  filePath: string,
+  mimetype?: string,
+  caption?: string
+): Promise<string> {
+  if (!sock) throw new Error('WhatsApp not initialized');
+  if (connectionStatus !== 'connected') throw new Error(`WhatsApp not connected. Status: ${connectionStatus}`);
+  if (!fs.existsSync(filePath)) throw new Error(`Image file not found: ${filePath}`);
+
+  const jid = formatJid(to);
+  logger.info(`Sending image message to ${jid}, file: ${filePath}`);
+
+  const imageBuffer = fs.readFileSync(filePath);
+  const result = await sock.sendMessage(jid, {
+    image: imageBuffer,
+    mimetype: mimetype || 'image/jpeg',
+    caption: caption || undefined,
+  });
+
+  return result?.key?.id || 'unknown';
+}
+
+export async function sendDocumentMessage(
+  to: string,
+  filePath: string,
+  mimetype?: string,
+  filename?: string,
+  caption?: string
+): Promise<string> {
+  if (!sock) throw new Error('WhatsApp not initialized');
+  if (connectionStatus !== 'connected') throw new Error(`WhatsApp not connected. Status: ${connectionStatus}`);
+  if (!fs.existsSync(filePath)) throw new Error(`Document file not found: ${filePath}`);
+
+  const jid = formatJid(to);
+  logger.info(`Sending document message to ${jid}, file: ${filePath}`);
+
+  const docBuffer = fs.readFileSync(filePath);
+  const result = await sock.sendMessage(jid, {
+    document: docBuffer,
+    mimetype: mimetype || 'application/octet-stream',
+    fileName: filename || path.basename(filePath),
+    caption: caption || undefined,
+  });
+
+  return result?.key?.id || 'unknown';
+}
+
+export async function sendVideoMessage(
+  to: string,
+  filePath: string,
+  mimetype?: string,
+  caption?: string
+): Promise<string> {
+  if (!sock) throw new Error('WhatsApp not initialized');
+  if (connectionStatus !== 'connected') throw new Error(`WhatsApp not connected. Status: ${connectionStatus}`);
+  if (!fs.existsSync(filePath)) throw new Error(`Video file not found: ${filePath}`);
+
+  const jid = formatJid(to);
+  logger.info(`Sending video message to ${jid}, file: ${filePath}`);
+
+  const videoBuffer = fs.readFileSync(filePath);
+  const result = await sock.sendMessage(jid, {
+    video: videoBuffer,
+    mimetype: mimetype || 'video/mp4',
+    caption: caption || undefined,
+  });
+
+  return result?.key?.id || 'unknown';
+}
+
+export async function logoutWhatsApp(): Promise<void> {
+  if (!sock) {
+    throw new Error('WhatsApp not initialized');
+  }
+
+  logger.info('Logging out from WhatsApp...');
+  await sock.logout();
+  connectionStatus = 'disconnected';
+  currentQR = null;
+  connectedUser = { phoneNumber: null, profileName: null, profilePicture: null };
+  logger.info('WhatsApp logged out successfully');
+}
+
 export function getConnectionStatus(): string {
   return connectionStatus;
+}
+
+export function getDetailedConnectionStatus() {
+  return {
+    status: connectionStatus,
+    phoneNumber: connectedUser.phoneNumber,
+    profileName: connectedUser.profileName,
+    profilePicture: connectedUser.profilePicture,
+  };
 }
 
 export function getCurrentQR(): string | null {

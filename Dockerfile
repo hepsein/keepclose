@@ -51,7 +51,7 @@ COPY --from=node-builder /app/dist ./baileys-sidecar/dist
 COPY --from=node-builder /app/package.json ./baileys-sidecar/
 
 # Create data directories
-RUN mkdir -p /data/auth_info /data/audio /data/audio/temp && \
+RUN mkdir -p /data/auth_info /data/audio /data/audio/temp /data/media /data/media/temp /data/media/archive && \
     chmod -R 777 /data
 
 # Expose ports

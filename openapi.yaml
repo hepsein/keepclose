@@ -1,0 +1,1642 @@
+openapi: 3.0.3
+info:
+  title: KeepClose API
+  description: |
+    API WhatsApp auto-hebergee basee sur Baileys.
+    Envoyez des messages texte, vocaux (TTS ElevenLabs), images, documents et videos via WhatsApp.
+
+    ## Authentification
+
+    Deux modes d'authentification :
+
+    - **Session JWT** : `Authorization: Bearer <token>` — obtenu via `/api/v1/auth/login`
+    - **Cle API** : `X-API-Key: <key>` — creee via `/api/v1/api-keys`
+
+    Les endpoints `/api/v1/messages` et `/api/v1/contacts` acceptent les deux.
+    Tous les autres endpoints proteges necessitent une session JWT.
+  version: 1.0.0
+  contact:
+    name: KeepClose
+
+servers:
+  - url: http://localhost:8080
+    description: Developpement local
+
+tags:
+  - name: Health
+    description: Verification de sante du service
+  - name: Auth
+    description: Authentification (login, logout, session)
+  - name: API Keys
+    description: Gestion des cles API multi-cles
+  - name: WhatsApp
+    description: Etat de connexion WhatsApp, QR code, deconnexion
+  - name: Messages
+    description: Envoi, liste, detail et renvoi de messages
+  - name: Stats
+    description: Statistiques et KPIs
+  - name: Integrations
+    description: Etat des services tiers (ElevenLabs, iCloud)
+  - name: Contacts
+    description: Gestion des contacts iCloud CardDAV
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token JWT obtenu via POST /api/v1/auth/login
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Cle API creee via POST /api/v1/api-keys
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              example: VALIDATION_ERROR
+            message:
+              type: string
+              example: "Le champ 'to' est requis"
+            details:
+              type: object
+              nullable: true
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: admin@example.com
+        password:
+          type: string
+          example: mon-mot-de-passe
+
+    LoginResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        user:
+          $ref: '#/components/schemas/UserInfo'
+
+    UserInfo:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+        email:
+          type: string
+          format: email
+          example: admin@example.com
+
+    CreateApiKeyRequest:
+      type: object
+      required: [label]
+      properties:
+        label:
+          type: string
+          example: Mon integration
+
+    CreateApiKeyResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: c3d4e5f6-a7b8-9012-cdef-123456789012
+        label:
+          type: string
+          example: Mon integration
+        key:
+          type: string
+          description: Cle en clair, affichee une seule fois
+          example: kc_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2
+
+    ApiKeyInfo:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+        label:
+          type: string
+          example: Production
+        lastFour:
+          type: string
+          example: f6a9
+        createdAt:
+          type: string
+          format: date-time
+          example: "2025-01-15T10:30:00"
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2025-01-20T14:22:35"
+
+    WhatsAppStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [connected, disconnected, waiting_for_qr]
+          example: connected
+        phoneNumber:
+          type: string
+          nullable: true
+          example: "33612345678"
+        profileName:
+          type: string
+          nullable: true
+          example: Mon Business
+        profilePicture:
+          type: string
+          nullable: true
+          example: https://pps.whatsapp.net/v/t61.24694-24/...
+
+    QrEvent:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [qr, connected, disconnected, timeout]
+          example: qr
+        qr:
+          type: string
+          nullable: true
+          description: Donnees QR code (string Baileys)
+          example: "2@ABCxyz123..."
+        status:
+          $ref: '#/components/schemas/WhatsAppStatus'
+
+    SendMessageRequest:
+      type: object
+      required: [to, type]
+      properties:
+        to:
+          type: string
+          description: Numero de telephone international
+          example: "+33612345678"
+        type:
+          type: string
+          enum: [TEXT, AUDIO, IMAGE, DOCUMENT, VIDEO]
+          example: TEXT
+        text:
+          type: object
+          description: Requis si type=TEXT
+          properties:
+            body:
+              type: string
+              example: Bonjour !
+        audio:
+          type: object
+          description: Requis si type=AUDIO
+          properties:
+            source:
+              type: string
+              enum: [PRE_RECORDED, TTS]
+              example: TTS
+            preRecordedId:
+              type: string
+              description: ID du fichier pre-enregistre (si source=PRE_RECORDED)
+              example: welcome_message
+            tts:
+              type: object
+              description: Configuration TTS (si source=TTS)
+              properties:
+                text:
+                  type: string
+                  example: Salut, comment ca va ?
+                voiceId:
+                  type: string
+                  nullable: true
+                  example: pNInz6obpgDQGcFmaJgB
+                modelId:
+                  type: string
+                  nullable: true
+                  example: eleven_multilingual_v2
+                speed:
+                  type: number
+                  nullable: true
+                  example: 1.12
+                stability:
+                  type: number
+                  nullable: true
+                  example: 0.8
+                similarityBoost:
+                  type: number
+                  nullable: true
+                  example: 1.0
+                style:
+                  type: number
+                  nullable: true
+                  example: 0.6
+                speakerBoost:
+                  type: boolean
+                  nullable: true
+                  example: true
+        image:
+          type: object
+          description: Requis si type=IMAGE
+          properties:
+            url:
+              type: string
+              format: uri
+              example: https://example.com/photo.jpg
+            caption:
+              type: string
+              nullable: true
+              example: Regarde cette photo !
+        document:
+          type: object
+          description: Requis si type=DOCUMENT
+          properties:
+            url:
+              type: string
+              format: uri
+              example: https://example.com/facture.pdf
+            filename:
+              type: string
+              nullable: true
+              example: facture-janvier.pdf
+            caption:
+              type: string
+              nullable: true
+              example: Voici votre facture
+        video:
+          type: object
+          description: Requis si type=VIDEO
+          properties:
+            url:
+              type: string
+              format: uri
+              example: https://example.com/demo.mp4
+            caption:
+              type: string
+              nullable: true
+              example: Demo du produit
+
+    SendMessageResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        messageId:
+          type: string
+          format: uuid
+          nullable: true
+          example: d4e5f6a7-b8c9-0123-def4-567890abcdef
+        error:
+          type: string
+          nullable: true
+
+    MessageDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: d4e5f6a7-b8c9-0123-def4-567890abcdef
+        recipientPhone:
+          type: string
+          example: "+33612345678"
+        recipientName:
+          type: string
+          nullable: true
+        type:
+          type: string
+          enum: [TEXT, AUDIO, IMAGE, DOCUMENT, VIDEO]
+          example: TEXT
+        contentText:
+          type: string
+          nullable: true
+          example: Bonjour !
+        mediaUrl:
+          type: string
+          nullable: true
+        mediaLocalPath:
+          type: string
+          nullable: true
+        ttsConfig:
+          type: string
+          nullable: true
+          description: Configuration TTS en JSON (si AUDIO/TTS)
+        status:
+          type: string
+          enum: [QUEUED, SENT, DELIVERED, READ, FAILED]
+          example: DELIVERED
+        errorMessage:
+          type: string
+          nullable: true
+        apiKeyId:
+          type: string
+          format: uuid
+          nullable: true
+        apiKeyLabel:
+          type: string
+          nullable: true
+          example: Production
+        source:
+          type: string
+          enum: [API, BROADCAST, SCHEDULED]
+          example: API
+        broadcastId:
+          type: string
+          format: uuid
+          nullable: true
+        scheduledId:
+          type: string
+          format: uuid
+          nullable: true
+        whatsappMessageId:
+          type: string
+          nullable: true
+          example: BAE5F2A1B3C4D5E6
+        queuedAt:
+          type: string
+          format: date-time
+          example: "2025-01-20T14:30:00"
+        sentAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2025-01-20T14:30:01"
+        deliveredAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2025-01-20T14:30:05"
+        readAt:
+          type: string
+          format: date-time
+          nullable: true
+        failedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+          example: "2025-01-20T14:30:00"
+
+    PaginatedMessages:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/MessageDetail'
+        pagination:
+          type: object
+          properties:
+            page:
+              type: integer
+              example: 1
+            limit:
+              type: integer
+              example: 50
+            total:
+              type: integer
+              example: 1234
+            totalPages:
+              type: integer
+              example: 25
+
+    StatsOverview:
+      type: object
+      properties:
+        messagesToday:
+          type: integer
+          example: 23
+        messagesThisWeek:
+          type: integer
+          example: 156
+        messagesThisMonth:
+          type: integer
+          example: 487
+        messagesTotal:
+          type: integer
+          example: 2341
+        deliveryRate:
+          type: number
+          description: Pourcentage de messages livres
+          example: 94.2
+        readRate:
+          type: number
+          description: Pourcentage de messages lus
+          example: 67.8
+        totalContacts:
+          type: integer
+          example: 312
+
+    MessagesByPeriod:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              period:
+                type: string
+                example: "2025-01-15"
+              count:
+                type: integer
+                example: 45
+
+    MessagesByType:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+                example: TEXT
+              count:
+                type: integer
+                example: 1205
+
+    DeliveryStats:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              period:
+                type: string
+                example: "2025-W03"
+              sent:
+                type: integer
+                example: 120
+              delivered:
+                type: integer
+                example: 115
+              read:
+                type: integer
+                example: 89
+              deliveryRate:
+                type: number
+                example: 95.8
+              readRate:
+                type: number
+                example: 77.4
+
+    IntegrationsStatus:
+      type: object
+      properties:
+        elevenlabs:
+          type: object
+          properties:
+            connected:
+              type: boolean
+              example: true
+            voice:
+              type: object
+              nullable: true
+              properties:
+                id:
+                  type: string
+                  example: pNInz6obpgDQGcFmaJgB
+                name:
+                  type: string
+                  example: Thomas
+            remainingCharacters:
+              type: integer
+              nullable: true
+              example: 48500
+            characterLimit:
+              type: integer
+              nullable: true
+              example: 100000
+        icloud:
+          type: object
+          properties:
+            connected:
+              type: boolean
+              example: true
+            contactCount:
+              type: integer
+              nullable: true
+              example: 142
+
+    CreateContactRequest:
+      type: object
+      required: [userId, phoneNumber]
+      properties:
+        userId:
+          type: string
+          example: cus_abc123
+        phoneNumber:
+          type: string
+          example: "+33612345678"
+        displayName:
+          type: string
+          nullable: true
+          example: Jean Dupont
+        email:
+          type: string
+          nullable: true
+          example: jean@example.com
+        organization:
+          type: string
+          nullable: true
+          example: Acme Corp
+        title:
+          type: string
+          nullable: true
+          example: Client Premium
+        urls:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              url:
+                type: string
+                example: https://dashboard.stripe.com/customers/cus_abc123
+              label:
+                type: string
+                nullable: true
+                example: Stripe
+        notes:
+          type: string
+          nullable: true
+          example: Client depuis janvier 2025
+
+    CreateContactResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        contactId:
+          type: string
+          format: uuid
+          nullable: true
+          example: 550e8400-e29b-41d4-a716-446655440000
+        updated:
+          type: boolean
+          example: false
+        error:
+          type: string
+          nullable: true
+
+paths:
+  # ──────────────── Health ────────────────
+  /health:
+    get:
+      tags: [Health]
+      summary: Verification de sante
+      description: Verifie que le backend Kotlin et le sidecar Baileys sont operationnels.
+      responses:
+        '200':
+          description: Service OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  baileys:
+                    type: string
+                    example: connected
+              example:
+                status: ok
+                baileys: connected
+        '503':
+          description: Service indisponible
+          content:
+            application/json:
+              example:
+                status: error
+                error: "Connection refused"
+
+  # ──────────────── Auth ────────────────
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Connexion
+      description: Authentification par email et mot de passe. Retourne un token JWT valable 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: admin@example.com
+              password: mon-mot-de-passe
+      responses:
+        '200':
+          description: Connexion reussie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI1NTBlODQwMC1lMjliLTQxZDQtYTcxNi00NDY2NTU0NDAwMDAiLCJlbWFpbCI6ImFkbWluQGV4YW1wbGUuY29tIiwidG9rZW5WZXJzaW9uIjowfQ.abc123
+                user:
+                  id: 550e8400-e29b-41d4-a716-446655440000
+                  email: admin@example.com
+        '401':
+          description: Identifiants invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: INVALID_CREDENTIALS
+                  message: Invalid email or password
+        '400':
+          description: Requete invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  message: Email and password are required
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Deconnexion
+      description: Invalide tous les tokens JWT en cours pour cet utilisateur.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Deconnexion reussie
+          content:
+            application/json:
+              example:
+                message: Logged out successfully
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: UNAUTHORIZED
+                  message: Authentication required
+
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: Informations utilisateur
+      description: Retourne les informations de l'utilisateur connecte.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Informations utilisateur
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInfo'
+              example:
+                id: 550e8400-e29b-41d4-a716-446655440000
+                email: admin@example.com
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ──────────────── API Keys ────────────────
+  /api/v1/api-keys:
+    get:
+      tags: [API Keys]
+      summary: Lister les cles API
+      description: |
+        Retourne toutes les cles API avec leur label, 4 derniers caracteres et dates.
+        La cle complete n'est jamais retournee.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Liste des cles API
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApiKeyInfo'
+              example:
+                - id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                  label: Production
+                  lastFour: f6a9
+                  createdAt: "2025-01-15T10:30:00"
+                  lastUsedAt: "2025-01-20T14:22:35"
+                - id: b2c3d4e5-f6a7-8901-bcde-f12345678901
+                  label: Customer.io Webhook
+                  lastFour: 3b7e
+                  createdAt: "2025-01-18T09:00:00"
+                  lastUsedAt: null
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    post:
+      tags: [API Keys]
+      summary: Creer une cle API
+      description: |
+        Genere une nouvelle cle API aleatoire. La cle en clair est retournee **une seule fois**
+        dans la reponse. Le hash SHA-256 est stocke en base.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateApiKeyRequest'
+            example:
+              label: Mon integration
+      responses:
+        '201':
+          description: Cle creee
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateApiKeyResponse'
+              example:
+                id: c3d4e5f6-a7b8-9012-cdef-123456789012
+                label: Mon integration
+                key: kc_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2
+        '400':
+          description: Label manquant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  message: Label is required
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/api-keys/{id}:
+    delete:
+      tags: [API Keys]
+      summary: Revoquer une cle API
+      description: Supprime la cle API. Toute requete future avec cette cle sera refusee.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: c3d4e5f6-a7b8-9012-cdef-123456789012
+      responses:
+        '200':
+          description: Cle revoquee
+          content:
+            application/json:
+              example:
+                message: API key revoked
+        '404':
+          description: Cle non trouvee
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: NOT_FOUND
+                  message: API key not found
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ──────────────── WhatsApp ────────────────
+  /api/v1/whatsapp/status:
+    get:
+      tags: [WhatsApp]
+      summary: Etat de connexion WhatsApp
+      description: |
+        Retourne l'etat actuel : `connected` (avec infos profil), `disconnected`, ou `waiting_for_qr`.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Etat WhatsApp
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WhatsAppStatus'
+              examples:
+                connected:
+                  summary: Connecte
+                  value:
+                    status: connected
+                    phoneNumber: "33612345678"
+                    profileName: Mon Business
+                    profilePicture: https://pps.whatsapp.net/v/t61.24694-24/...
+                disconnected:
+                  summary: Deconnecte
+                  value:
+                    status: disconnected
+                    phoneNumber: null
+                    profileName: null
+                    profilePicture: null
+                waiting:
+                  summary: En attente de QR
+                  value:
+                    status: waiting_for_qr
+                    phoneNumber: null
+                    profileName: null
+                    profilePicture: null
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/whatsapp/qr:
+    get:
+      tags: [WhatsApp]
+      summary: Flux SSE du QR code
+      description: |
+        Ouvre un flux Server-Sent Events qui envoie chaque nouveau QR code en temps reel.
+        Le QR se regenere environ toutes les 20 secondes. Le flux se ferme automatiquement
+        a la connexion reussie ou apres 5 minutes de timeout.
+
+        **Types d'evenements :** `qr`, `connected`, `disconnected`, `timeout`
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Flux SSE
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                data: {"type":"qr","qr":"2@ABCxyz123...","status":null}
+
+                data: {"type":"qr","qr":"2@DEFuvw456...","status":null}
+
+                data: {"type":"connected","qr":null,"status":{"status":"connected"}}
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/whatsapp/logout:
+    post:
+      tags: [WhatsApp]
+      summary: Deconnexion WhatsApp
+      description: Deconnecte la session WhatsApp. Un nouveau scan QR sera necessaire pour se reconnecter.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Deconnecte
+          content:
+            application/json:
+              example:
+                message: WhatsApp disconnected
+        '500':
+          description: Erreur de deconnexion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: WHATSAPP_ERROR
+                  message: Failed to logout from WhatsApp
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ──────────────── Messages ────────────────
+  /api/v1/messages:
+    post:
+      tags: [Messages]
+      summary: Envoyer un message
+      description: |
+        Envoie un message WhatsApp. Types supportes : TEXT, AUDIO (TTS ou pre-enregistre),
+        IMAGE, DOCUMENT, VIDEO.
+
+        Le message est d'abord persiste en base avec le statut QUEUED, puis envoye.
+        Le statut passe a SENT en cas de succes, FAILED sinon.
+
+        **Limites WhatsApp :** 16 Mo (images/videos/audio), 100 Mo (documents).
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+            examples:
+              text:
+                summary: Message texte
+                value:
+                  to: "+33612345678"
+                  type: TEXT
+                  text:
+                    body: "Bonjour ! Comment ca va ?"
+              audio_tts:
+                summary: Vocal TTS ElevenLabs
+                value:
+                  to: "+33612345678"
+                  type: AUDIO
+                  audio:
+                    source: TTS
+                    tts:
+                      text: "Salut, j'espere que tu vas bien !"
+                      speed: 1.12
+                      stability: 0.8
+                      similarityBoost: 1.0
+                      style: 0.6
+                      speakerBoost: true
+              audio_pre:
+                summary: Vocal pre-enregistre
+                value:
+                  to: "+33612345678"
+                  type: AUDIO
+                  audio:
+                    source: PRE_RECORDED
+                    preRecordedId: welcome_message
+              image:
+                summary: Image avec legende
+                value:
+                  to: "+33612345678"
+                  type: IMAGE
+                  image:
+                    url: https://example.com/photo.jpg
+                    caption: Regarde cette photo !
+              document:
+                summary: Document PDF
+                value:
+                  to: "+33612345678"
+                  type: DOCUMENT
+                  document:
+                    url: https://example.com/facture.pdf
+                    filename: facture-janvier.pdf
+                    caption: Voici votre facture
+              video:
+                summary: Video avec legende
+                value:
+                  to: "+33612345678"
+                  type: VIDEO
+                  video:
+                    url: https://example.com/demo.mp4
+                    caption: Demo du produit
+      responses:
+        '200':
+          description: Message envoye
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendMessageResponse'
+              example:
+                success: true
+                messageId: d4e5f6a7-b8c9-0123-def4-567890abcdef
+                error: null
+        '400':
+          description: Requete invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: VALIDATION_ERROR
+                  message: "Text payload with 'body' is required for TEXT messages"
+        '500':
+          description: Erreur d'envoi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendMessageResponse'
+              example:
+                success: false
+                messageId: null
+                error: "WhatsApp not connected. Status: disconnected"
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    get:
+      tags: [Messages]
+      summary: Lister les messages
+      description: |
+        Retourne la liste paginee des messages avec filtres optionnels.
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+          example: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 100
+          example: 20
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [QUEUED, SENT, DELIVERED, READ, FAILED]
+          example: SENT
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [TEXT, AUDIO, IMAGE, DOCUMENT, VIDEO]
+          example: TEXT
+        - name: recipient
+          in: query
+          description: Recherche partielle sur le numero
+          schema:
+            type: string
+          example: "33612"
+        - name: search
+          in: query
+          description: Recherche full-text (texte, numero, nom)
+          schema:
+            type: string
+          example: bonjour
+        - name: dateFrom
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2025-01-01"
+        - name: dateTo
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2025-01-31"
+        - name: source
+          in: query
+          schema:
+            type: string
+            enum: [API, BROADCAST, SCHEDULED]
+          example: API
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            default: createdAt
+            enum: [createdAt, sentAt, status, type, recipientPhone, queuedAt]
+          example: createdAt
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            default: desc
+            enum: [asc, desc]
+          example: desc
+      responses:
+        '200':
+          description: Liste paginee
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedMessages'
+              example:
+                data:
+                  - id: d4e5f6a7-b8c9-0123-def4-567890abcdef
+                    recipientPhone: "+33612345678"
+                    recipientName: null
+                    type: TEXT
+                    contentText: Bonjour !
+                    mediaUrl: null
+                    mediaLocalPath: null
+                    ttsConfig: null
+                    status: DELIVERED
+                    errorMessage: null
+                    apiKeyId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                    apiKeyLabel: Production
+                    source: API
+                    broadcastId: null
+                    scheduledId: null
+                    whatsappMessageId: BAE5F2A1B3C4D5E6
+                    queuedAt: "2025-01-20T14:30:00"
+                    sentAt: "2025-01-20T14:30:01"
+                    deliveredAt: "2025-01-20T14:30:05"
+                    readAt: null
+                    failedAt: null
+                    createdAt: "2025-01-20T14:30:00"
+                pagination:
+                  page: 1
+                  limit: 20
+                  total: 142
+                  totalPages: 8
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/messages/{id}:
+    get:
+      tags: [Messages]
+      summary: Detail d'un message
+      description: Retourne le detail complet d'un message par son UUID.
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: d4e5f6a7-b8c9-0123-def4-567890abcdef
+      responses:
+        '200':
+          description: Detail du message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageDetail'
+        '404':
+          description: Message non trouve
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: NOT_FOUND
+                  message: Message not found
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/messages/{id}/resend:
+    post:
+      tags: [Messages]
+      summary: Renvoyer un message
+      description: Reprend le payload d'un message existant et le renvoie. Cree un nouveau message en base.
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: d4e5f6a7-b8c9-0123-def4-567890abcdef
+      responses:
+        '200':
+          description: Message renvoye
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendMessageResponse'
+              example:
+                success: true
+                messageId: e5f6a7b8-c9d0-1234-ef56-7890abcdef12
+                error: null
+        '404':
+          description: Message original non trouve
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erreur d'envoi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ──────────────── Stats ────────────────
+  /api/v1/stats/overview:
+    get:
+      tags: [Stats]
+      summary: KPIs globaux
+      description: |
+        Retourne les indicateurs cles : nombre de messages (aujourd'hui, semaine, mois, total),
+        taux de livraison, taux de lecture, nombre de contacts uniques.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: KPIs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatsOverview'
+              example:
+                messagesToday: 23
+                messagesThisWeek: 156
+                messagesThisMonth: 487
+                messagesTotal: 2341
+                deliveryRate: 94.2
+                readRate: 67.8
+                totalContacts: 312
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/stats/messages:
+    get:
+      tags: [Stats]
+      summary: Messages par periode
+      description: Nombre de messages groupes par jour, semaine ou mois.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: granularity
+          in: query
+          schema:
+            type: string
+            default: day
+            enum: [day, week, month]
+          example: day
+        - name: dateFrom
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2025-01-15"
+        - name: dateTo
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2025-01-20"
+      responses:
+        '200':
+          description: Donnees temporelles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagesByPeriod'
+              example:
+                data:
+                  - period: "2025-01-15"
+                    count: 45
+                  - period: "2025-01-16"
+                    count: 32
+                  - period: "2025-01-17"
+                    count: 58
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/stats/types:
+    get:
+      tags: [Stats]
+      summary: Repartition par type
+      description: Nombre de messages par type de contenu.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: dateFrom
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2025-01-01"
+        - name: dateTo
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2025-01-31"
+      responses:
+        '200':
+          description: Repartition par type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagesByType'
+              example:
+                data:
+                  - type: TEXT
+                    count: 1205
+                  - type: AUDIO
+                    count: 834
+                  - type: IMAGE
+                    count: 198
+                  - type: DOCUMENT
+                    count: 67
+                  - type: VIDEO
+                    count: 37
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/stats/delivery:
+    get:
+      tags: [Stats]
+      summary: Taux de livraison par periode
+      description: Taux de livraison et de lecture groupes par jour, semaine ou mois.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: granularity
+          in: query
+          schema:
+            type: string
+            default: day
+            enum: [day, week, month]
+          example: week
+        - name: dateFrom
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2025-01-01"
+        - name: dateTo
+          in: query
+          schema:
+            type: string
+            format: date
+          example: "2025-01-31"
+      responses:
+        '200':
+          description: Statistiques de livraison
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryStats'
+              example:
+                data:
+                  - period: "2025-W01"
+                    sent: 120
+                    delivered: 115
+                    read: 89
+                    deliveryRate: 95.8
+                    readRate: 77.4
+                  - period: "2025-W02"
+                    sent: 98
+                    delivered: 92
+                    read: 71
+                    deliveryRate: 93.9
+                    readRate: 77.2
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ──────────────── Integrations ────────────────
+  /api/v1/integrations/status:
+    get:
+      tags: [Integrations]
+      summary: Etat des integrations
+      description: |
+        Retourne l'etat de connexion des services tiers :
+        - **ElevenLabs** : connecte/deconnecte, voix par defaut, credits restants
+        - **iCloud** : connecte/deconnecte, nombre de contacts
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Etat des integrations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationsStatus'
+              examples:
+                connected:
+                  summary: Services connectes
+                  value:
+                    elevenlabs:
+                      connected: true
+                      voice:
+                        id: pNInz6obpgDQGcFmaJgB
+                        name: Thomas
+                      remainingCharacters: 48500
+                      characterLimit: 100000
+                    icloud:
+                      connected: true
+                      contactCount: 142
+                not_configured:
+                  summary: Services non configures
+                  value:
+                    elevenlabs:
+                      connected: false
+                      voice: null
+                      remainingCharacters: null
+                      characterLimit: null
+                    icloud:
+                      connected: false
+                      contactCount: null
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ──────────────── Contacts ────────────────
+  /api/v1/contacts:
+    post:
+      tags: [Contacts]
+      summary: Creer ou mettre a jour un contact
+      description: |
+        Cree un contact iCloud via CardDAV. Si un contact avec le meme numero de telephone
+        existe deja, il est mis a jour (upsert). Les contacts apparaissent sur l'iPhone
+        apres synchronisation iCloud.
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateContactRequest'
+            examples:
+              minimal:
+                summary: Champs obligatoires uniquement
+                value:
+                  userId: user_abc123
+                  phoneNumber: "+33612345678"
+              complet:
+                summary: Tous les champs
+                value:
+                  userId: cus_abc123
+                  phoneNumber: "+33612345678"
+                  displayName: Jean Dupont
+                  email: jean@example.com
+                  organization: Acme Corp
+                  title: Client Premium
+                  urls:
+                    - url: https://dashboard.stripe.com/customers/cus_abc123
+                      label: Stripe
+                    - url: https://linkedin.com/in/jeandupont
+                      label: LinkedIn
+                  notes: Client depuis janvier 2025
+      responses:
+        '201':
+          description: Contact cree
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateContactResponse'
+              example:
+                success: true
+                contactId: 550e8400-e29b-41d4-a716-446655440000
+                updated: false
+                error: null
+        '200':
+          description: Contact mis a jour
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateContactResponse'
+              example:
+                success: true
+                contactId: 550e8400-e29b-41d4-a716-446655440000
+                updated: true
+                error: null
+        '400':
+          description: Requete invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateContactResponse'
+              example:
+                success: false
+                contactId: null
+                updated: false
+                error: phoneNumber is required
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/contacts/{contactId}:
+    delete:
+      tags: [Contacts]
+      summary: Supprimer un contact
+      description: Supprime un contact iCloud par son UUID.
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: contactId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+      responses:
+        '200':
+          description: Contact supprime
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateContactResponse'
+              example:
+                success: true
+                contactId: null
+                updated: false
+                error: null
+        '500':
+          description: Erreur de suppression
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateContactResponse'
+              example:
+                success: false
+                contactId: null
+                updated: false
+                error: Failed to delete contact
+        '401':
+          description: Non authentifie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
