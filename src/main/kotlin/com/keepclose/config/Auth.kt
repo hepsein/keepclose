@@ -10,10 +10,8 @@ import io.ktor.server.application.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import kotlinx.serialization.Serializable
-import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
-import org.jetbrains.exposed.sql.select
+import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.transactions.transaction
-import org.jetbrains.exposed.sql.update
 import org.slf4j.LoggerFactory
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -64,7 +62,7 @@ fun validateJwtToken(token: String, config: AppConfig): AuthContext? {
 
         // Verify tokenVersion against DB
         val user = transaction {
-            AdminUsers.select(AdminUsers.id eq UUID.fromString(userId))
+            AdminUsers.selectAll().where { AdminUsers.id eq UUID.fromString(userId) }
                 .firstOrNull()
         }
 
@@ -91,7 +89,7 @@ fun validateApiKeyFromHeader(apiKey: String): AuthContext? {
     val keyHash = hashApiKey(apiKey)
 
     return transaction {
-        val row = ApiKeys.select(ApiKeys.keyHash eq keyHash).firstOrNull()
+        val row = ApiKeys.selectAll().where { ApiKeys.keyHash eq keyHash }.firstOrNull()
             ?: return@transaction null
 
         // Update last_used_at

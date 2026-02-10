@@ -72,7 +72,7 @@ class MessageService(
                     it[Messages.mediaUrl] = mediaUrl
                     it[Messages.ttsConfig] = ttsConfig
                     it[status] = MessageStatus.QUEUED
-                    it[Messages.source] = source
+                    it[Messages.messageSource] = source
                     it[queuedAt] = LocalDateTime.now()
                     it[createdAt] = LocalDateTime.now()
 
@@ -247,7 +247,7 @@ class MessageService(
         }
 
         transaction {
-            val message = Messages.select(Messages.whatsappMessageId eq whatsappMessageId)
+            val message = Messages.selectAll().where { Messages.whatsappMessageId eq whatsappMessageId }
                 .firstOrNull() ?: return@transaction
 
             // Only update if new status is "higher" than current
@@ -313,7 +313,7 @@ class MessageService(
                 query = query.andWhere { Messages.createdAt lessEq dateTo.atTime(LocalTime.MAX) }
             }
             if (source != null) {
-                query = query.andWhere { Messages.source eq source }
+                query = query.andWhere { Messages.messageSource eq source }
             }
 
             val total = query.count()
@@ -360,7 +360,7 @@ class MessageService(
         }
 
         return transaction {
-            Messages.select(Messages.id eq uuid)
+            Messages.selectAll().where { Messages.id eq uuid }
                 .firstOrNull()
                 ?.let { rowToMessageDetail(it) }
         }
@@ -429,7 +429,7 @@ class MessageService(
             errorMessage = row[Messages.errorMessage],
             apiKeyId = row[Messages.apiKeyId]?.toString(),
             apiKeyLabel = row[Messages.apiKeyLabel],
-            source = row[Messages.source],
+            source = row[Messages.messageSource],
             broadcastId = row[Messages.broadcastId]?.toString(),
             scheduledId = row[Messages.scheduledId]?.toString(),
             whatsappMessageId = row[Messages.whatsappMessageId],

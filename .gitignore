@@ -32,6 +32,7 @@ audio/
 .env.local
 
 # Node
+node_modules/
 baileys-sidecar/node_modules/
 baileys-sidecar/dist/
 baileys-sidecar/*.log

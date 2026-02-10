@@ -175,7 +175,6 @@ class ElevenLabsClient(
             tempOgg.delete()
         }
     }
-}
 
     data class UserSubscriptionInfo(
         val remainingCharacters: Int,

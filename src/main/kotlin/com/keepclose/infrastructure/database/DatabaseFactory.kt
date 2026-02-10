@@ -5,6 +5,8 @@ import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.SchemaUtils
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.slf4j.LoggerFactory
+import java.io.File
+import java.sql.DriverManager
 
 object DatabaseFactory {
     private val logger = LoggerFactory.getLogger(DatabaseFactory::class.java)
@@ -13,16 +15,31 @@ object DatabaseFactory {
         val dbPath = config.databasePath
         logger.info("Initializing SQLite database at: $dbPath")
 
+        // Ensure parent directory exists
+        val dbFile = File(dbPath)
+        val parentDir = dbFile.parentFile
+        if (parentDir != null && !parentDir.exists()) {
+            parentDir.mkdirs()
+            logger.info("Created database directory: ${parentDir.absolutePath}")
+        }
+
+        val jdbcUrl = "jdbc:sqlite:$dbPath"
+
+        // Set WAL mode outside of Exposed transaction (SQLite requires this outside a transaction)
+        DriverManager.getConnection(jdbcUrl).use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute("PRAGMA journal_mode=WAL;")
+                stmt.execute("PRAGMA foreign_keys=ON;")
+            }
+        }
+        logger.info("SQLite PRAGMAs configured (WAL mode, foreign keys)")
+
         Database.connect(
-            url = "jdbc:sqlite:$dbPath",
+            url = jdbcUrl,
             driver = "org.sqlite.JDBC"
         )
 
         transaction {
-            // Enable WAL mode for better concurrent read/write performance
-            exec("PRAGMA journal_mode=WAL;")
-            exec("PRAGMA foreign_keys=ON;")
-
             SchemaUtils.create(
                 AdminUsers,
                 ApiKeys,

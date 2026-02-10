@@ -41,7 +41,7 @@ object Messages : Table("messages") {
     val errorMessage = text("error_message").nullable()
     val apiKeyId = uuid("api_key_id").references(ApiKeys.id).nullable()
     val apiKeyLabel = varchar("api_key_label", 255).nullable()
-    val source = enumerationByName<MessageSource>("source", 20)
+    val messageSource = enumerationByName<MessageSource>("source", 20)
     val broadcastId = uuid("broadcast_id").nullable()
     val scheduledId = uuid("scheduled_id").nullable()
     val whatsappMessageId = varchar("whatsapp_message_id", 255).nullable().index()

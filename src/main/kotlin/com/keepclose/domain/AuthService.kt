@@ -4,11 +4,8 @@ import at.favre.lib.crypto.bcrypt.BCrypt
 import com.keepclose.config.AppConfig
 import com.keepclose.config.generateToken
 import com.keepclose.infrastructure.database.AdminUsers
-import org.jetbrains.exposed.sql.insert
-import org.jetbrains.exposed.sql.select
-import org.jetbrains.exposed.sql.selectAll
+import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.transactions.transaction
-import org.jetbrains.exposed.sql.update
 import org.slf4j.LoggerFactory
 import java.time.LocalDateTime
 import java.util.*
@@ -27,16 +24,16 @@ class AuthService(private val config: AppConfig) {
      */
     fun login(email: String, password: String): LoginResult? {
         val user = transaction {
-            AdminUsers.select(AdminUsers.email eq email).firstOrNull()
+            AdminUsers.selectAll().where { AdminUsers.email eq email }.firstOrNull()
         } ?: run {
             logger.warn("Login attempt for non-existent email: $email")
             return null
         }
 
         val passwordHash = user[AdminUsers.passwordHash]
-        val result = BCrypt.verifyer().verify(password.toCharArray(), passwordHash)
+        val verifyResult = BCrypt.verifyer().verify(password.toCharArray(), passwordHash.toCharArray())
 
-        if (!result.verified) {
+        if (!verifyResult.verified) {
             logger.warn("Invalid password for email: $email")
             return null
         }
@@ -59,8 +56,14 @@ class AuthService(private val config: AppConfig) {
      */
     fun logout(userId: String) {
         transaction {
-            AdminUsers.update({ AdminUsers.id eq UUID.fromString(userId) }) {
-                it[tokenVersion] = tokenVersion + 1
+            val uuid = UUID.fromString(userId)
+            val currentVersion = AdminUsers.selectAll()
+                .where { AdminUsers.id eq uuid }
+                .firstOrNull()
+                ?.get(AdminUsers.tokenVersion) ?: return@transaction
+
+            AdminUsers.update({ AdminUsers.id eq uuid }) {
+                it[tokenVersion] = currentVersion + 1
             }
         }
         logger.info("User logged out: $userId")

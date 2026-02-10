@@ -4,8 +4,6 @@ import com.keepclose.api.dto.*
 import com.keepclose.domain.model.MessageStatus
 import com.keepclose.infrastructure.database.Messages
 import org.jetbrains.exposed.sql.*
-import org.jetbrains.exposed.sql.SqlExpressionBuilder.greaterEq
-import org.jetbrains.exposed.sql.SqlExpressionBuilder.lessEq
 import org.jetbrains.exposed.sql.transactions.TransactionManager
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.slf4j.LoggerFactory
@@ -24,37 +22,36 @@ class StatsService {
             val weekStart = now.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).atStartOfDay()
             val monthStart = now.withDayOfMonth(1).atStartOfDay()
 
-            val messagesToday = Messages.select(Messages.createdAt greaterEq todayStart).count()
-            val messagesThisWeek = Messages.select(Messages.createdAt greaterEq weekStart).count()
-            val messagesThisMonth = Messages.select(Messages.createdAt greaterEq monthStart).count()
+            val messagesToday = Messages.selectAll().where { Messages.createdAt greaterEq todayStart }.count()
+            val messagesThisWeek = Messages.selectAll().where { Messages.createdAt greaterEq weekStart }.count()
+            val messagesThisMonth = Messages.selectAll().where { Messages.createdAt greaterEq monthStart }.count()
             val messagesTotal = Messages.selectAll().count()
 
             // Delivery rate: % of DELIVERED+ / total sent (excluding QUEUED)
-            val sentMessages = Messages.select(
+            val sentMessages = Messages.selectAll().where {
                 Messages.status neq MessageStatus.QUEUED
-            ).count()
+            }.count()
 
-            val deliveredMessages = Messages.select(
+            val deliveredMessages = Messages.selectAll().where {
                 (Messages.status eq MessageStatus.DELIVERED) or
                         (Messages.status eq MessageStatus.READ)
-            ).count()
+            }.count()
 
             val deliveryRate = if (sentMessages > 0) {
                 (deliveredMessages.toDouble() / sentMessages.toDouble()) * 100
             } else 0.0
 
             // Read rate: % of READ / total delivered
-            val readMessages = Messages.select(
+            val readMessages = Messages.selectAll().where {
                 Messages.status eq MessageStatus.READ
-            ).count()
+            }.count()
 
             val readRate = if (deliveredMessages > 0) {
                 (readMessages.toDouble() / deliveredMessages.toDouble()) * 100
             } else 0.0
 
             // Unique contacts
-            val totalContacts = Messages.slice(Messages.recipientPhone)
-                .selectAll()
+            val totalContacts = Messages.select(Messages.recipientPhone)
                 .withDistinct()
                 .count()
 
@@ -84,15 +81,13 @@ class StatsService {
 
             val dateExpr = CustomStringFunction(
                 "strftime",
-                VarCharColumnType(),
                 stringLiteral(format),
                 Messages.createdAt
             )
 
             val countExpr = Messages.id.count()
 
-            var query = Messages.slice(dateExpr, countExpr)
-                .selectAll()
+            var query = Messages.select(dateExpr, countExpr)
 
             if (dateFrom != null) {
                 query = query.andWhere { Messages.createdAt greaterEq dateFrom.atStartOfDay() }
@@ -119,8 +114,7 @@ class StatsService {
         return transaction {
             val countExpr = Messages.id.count()
 
-            var query = Messages.slice(Messages.type, countExpr)
-                .selectAll()
+            var query = Messages.select(Messages.type, countExpr)
 
             if (dateFrom != null) {
                 query = query.andWhere { Messages.createdAt greaterEq dateFrom.atStartOfDay() }

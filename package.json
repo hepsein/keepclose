@@ -1,0 +1,16 @@
+{
+  "name": "keepclose",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KeepClose — API WhatsApp (Baileys + Ktor)",
+  "scripts": {
+    "sidecar": "npm run dev --prefix baileys-sidecar",
+    "sidecar:build": "npm run build --prefix baileys-sidecar",
+    "sidecar:start": "npm start --prefix baileys-sidecar",
+    "backend": "node -e \"require('child_process').execSync((process.platform==='win32'?'.\\\\gradlew.bat':'./gradlew')+' run',{stdio:'inherit'})\"",
+    "dev": "concurrently -n sidecar,backend -c blue,green \"npm run sidecar\" \"npm run backend\""
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}
